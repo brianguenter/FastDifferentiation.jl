@@ -2071,6 +2071,36 @@ end
     @test isapprox(h([1.1, 2.0])[1], 0.11532531756323319)
 end
 
+@testitem "same expression, same generated code and function type" begin
+    #every call builds the expressions from scratch, with new variables, as two separate parts of a program would.
+    #smooth: no if_else (jacobian can't differentiate through if_else); all: also if_else, with branches that share no node with the
+    #other entries (a node shared between a branch and the rest of the code is a separate, older code generation problem)
+    function build(a)
+        @variables x y
+        smooth = [a * cos(x) * sin(y), x^y]
+        return smooth, [smooth; if_else(x < y, x, 2.0); if_else(x < y, exp(x), tan(y))], [x, y]
+    end
+    names(ex) = (s = Symbol[]; walk(e) = e isa Symbol ? push!(s, e) : e isa Expr ? foreach(walk, e.args) : nothing; walk(ex); s)
+
+    (s1, f1, v1), (s2, f2, v2) = build(3.0), build(3.0)
+    @test make_Expr(f1, v1) == make_Expr(f2, v2)
+    @test !any(s -> startswith(String(s), "##"), names(make_Expr(f1, v1)))
+    @test typeof(make_function(f1, v1)) == typeof(make_function(f2, v2))
+    @test typeof(make_function(f1, v1; in_place=true)) == typeof(make_function(f2, v2; in_place=true))
+    @test typeof(make_function(f1, v1[1:1], v1[2:2])) == typeof(make_function(f2, v2[1:1], v2[2:2]))
+    @test typeof(make_function(jacobian(s1, v1), v1)) == typeof(make_function(jacobian(s2, v2), v2))
+    @test typeof(make_function(sparse_jacobian(s1, v1), v1)) == typeof(make_function(sparse_jacobian(s2, v2), v2))
+
+    #a different constant is a different function
+    _, f3, v3 = build(4.0)
+    @test typeof(make_function(f1, v1)) != typeof(make_function(f3, v3))
+
+    #the names do not change the results, on both sides of the condition
+    @test make_function(f1, v1)([0.7, 1.3]) ≈ [3.0 * cos(0.7) * sin(1.3), 0.7^1.3, 0.7, exp(0.7)]
+    @test make_function(f1, v1)([1.3, 0.7]) ≈ [3.0 * cos(1.3) * sin(0.7), 1.3^0.7, 2.0, tan(0.7)]
+    @test make_function(f3, v3)([0.7, 1.3])[1] ≈ 4.0 * cos(0.7) * sin(1.3)
+end
+
 
 @testitem "multiarg code generation" begin
     using SparseArrays: sparse
