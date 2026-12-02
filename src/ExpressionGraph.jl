@@ -484,9 +484,16 @@ function to_string(a::Node)
     end
 end
 
-function node_symbol(a::Node, variable_to_index::IdDict{Node,Union{Expr,Int64}})
+"""
+    node_symbol(a::Node, variable_to_index, k::Int)
+
+The name or value that stands for `a` in generated code. A tree node gets the name `var"#tk"`: the names depend only on the order in which the
+nodes are visited, not on a global counter (as `gensym` would), so the same expression always generates the same code. Equal code gives equal
+`RuntimeGeneratedFunction` types, so code that specializes on the function is compiled once, not once per `make_function` call.
+"""
+function node_symbol(a::Node, variable_to_index::IdDict{Node,Union{Expr,Int64}}, k::Int)
     if is_tree(a)
-        result = gensym() #create a symbol to represent the node
+        result = Symbol("#t", k) #'#' can't appear in an identifier, so this can't shadow a variable or function used by the generated code
     elseif is_variable(a)
         result = :($(variable_to_index[a]))
     else

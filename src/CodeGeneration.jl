@@ -20,7 +20,7 @@ function _dag_to_function!(node, local_body, variable_to_index, node_to_var)
     tmp = get(node_to_var, node, nothing)
 
     if tmp === nothing #if node not in node_to_var then it hasn't been visited. Otherwise it has so don't recurse.
-        node_to_var[node] = node_symbol(node, variable_to_index)
+        node_to_var[node] = node_symbol(node, variable_to_index, length(node_to_var) + 1) #entries are never removed, so every node gets its own k
 
         if is_tree(node)
             if value(node) === if_else #special case code generation for if...else. Need to generate nested code so only the statements in the true or false branch will be executed.
@@ -38,7 +38,7 @@ function _dag_to_function!(node, local_body, variable_to_index, node_to_var)
                         temp_val = node_to_var[true_node]
                     end
 
-                    push!(true_body.args, :($(gensym(:s)) = $(temp_val))) #seems roundabout to use an assignment when really just want the value of the node but couldn't figure out how to make this work with Expr
+                    push!(true_body.args, :($(Symbol(node_to_var[node], "_true")) = $(temp_val))) #seems roundabout to use an assignment when really just want the value of the node but couldn't figure out how to make this work with Expr
                 else
                     _dag_to_function!(children(node)[2], true_body, variable_to_index, node_to_var)
                 end
@@ -49,7 +49,7 @@ function _dag_to_function!(node, local_body, variable_to_index, node_to_var)
                     else
                         temp_val = node_to_var[false_node]
                     end
-                    push!(false_body.args, :($(gensym(:s)) = $(temp_val))) #seems roundabout to use an assignment when really just want the value of the node but couldn't figure out how to make this work with Expr
+                    push!(false_body.args, :($(Symbol(node_to_var[node], "_false")) = $(temp_val))) #seems roundabout to use an assignment when really just want the value of the node but couldn't figure out how to make this work with Expr
                 else
                     _dag_to_function!(children(node)[3], false_body, variable_to_index, node_to_var)
                 end
@@ -80,12 +80,13 @@ end
 Create body of Expr that will evaluate the function. The function body will be a sequence of assignment statements to automatically generated variable names. This is an example for a simple function:
 ```julia
 quote
-    var"##343" = 2x
-    var"##342" = var"##343" + y
-    var"##341" = var"##342" + 1
+    var"#t3" = 2x
+    var"#t2" = var"#t3" + y
+    var"#t1" = var"#t2" + 1
 end
 ```
-The last automatically generated name (in this example var"##341") is the second return value of `function_body`. This variable will hold the value of evaluating the dag at runtime.
+The names depend only on the expression (see `node_symbol`), so the same expression always gives the same body.
+The last automatically generated name (in this example var"#t1") is the second return value of `function_body`. This variable will hold the value of evaluating the dag at runtime.
 If the dag is a constant then the function body will be empty:
 ```julia
 quote
